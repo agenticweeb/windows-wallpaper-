@@ -1,7 +1,7 @@
 #define AppName "PrismWall"
 #define AppPublisher "PrismWall"
 #ifndef AppVersion
-  #define AppVersion "1.1.0"
+  #define AppVersion "1.1.1"
 #endif
 #define AppExeName "PrismWall.exe"
 
@@ -28,6 +28,7 @@ RestartApplications=no
 
 [Files]
 Source: "..\..\dist\PrismWall\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\..\assets\prismwall.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\prismwall.ico"
