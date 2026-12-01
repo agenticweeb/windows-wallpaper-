@@ -1,24 +1,74 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
+import os
 import queue
 import random
 import shutil
 import threading
 import time
-import json
 from pathlib import Path
 
 from . import __version__
 from .paths import AppPaths, get_paths
-from .providers import bing_images, download_image, reddit_images, scan_folder, wallhaven_images
+from .providers import IMAGE_EXTENSIONS, bing_images, download_image, reddit_images, scan_folder, wallhaven_images
 from .quotes import fallback_quote, fetch_quote, funny_quote, random_custom_quote
 from .overlay import render_quote
 from .storage import Catalog
 from .wallpaper import set_wallpaper
 
 log = logging.getLogger("windows_wallpaper")
+
+RENDER_CACHE_MAX_FILES = 3
+RENDER_CACHE_MAX_BYTES = 32 * 1024 * 1024
+
+
+def prune_render_cache(
+    cache_dir: Path,
+    keep: Path | None = None,
+    max_files: int = RENDER_CACHE_MAX_FILES,
+    max_bytes: int = RENDER_CACHE_MAX_BYTES,
+) -> int:
+    """Prune old rendered quote wallpapers so the cache stays bounded."""
+    if not cache_dir.is_dir():
+        return 0
+    keep_resolved = keep.resolve() if keep is not None else None
+    entries: list[tuple[int, str, Path, int]] = []
+    for item in cache_dir.iterdir():
+        try:
+            if not item.is_file():
+                continue
+            stat = item.stat()
+            entries.append((stat.st_mtime_ns, item.name, item, stat.st_size))
+        except OSError:
+            continue
+    entries.sort(key=lambda entry: (entry[0], entry[1]), reverse=True)
+
+    kept_files = 0
+    kept_bytes = 0
+    if keep_resolved is not None:
+        for _, _, path, size in entries:
+            if path.resolve() == keep_resolved:
+                kept_files += 1
+                kept_bytes += size
+                break
+
+    removed = 0
+    for _, _, path, size in entries:
+        if keep_resolved is not None and path.resolve() == keep_resolved:
+            continue
+        if kept_files < max_files and kept_bytes + size <= max_bytes:
+            kept_files += 1
+            kept_bytes += size
+            continue
+        try:
+            path.unlink(missing_ok=True)
+            removed += 1
+        except OSError:
+            continue
+    return removed
 
 
 class WallpaperApp:
@@ -61,6 +111,7 @@ class WallpaperApp:
         self.quote_provider_index = 0
 
     def start(self) -> None:
+        prune_render_cache(self.paths.cache / "rendered")
         self.scan()
         if not self.thread.is_alive():
             if self.thread.ident is not None:
@@ -134,7 +185,11 @@ class WallpaperApp:
                 for item in provider():
                     if self.download_cancel.is_set():
                         break
-                    safe_name = source_name + "-" + hashlib.sha256(item["url"].encode()).hexdigest()[:20] + ".jpg"
+                    safe_stem = source_name + "-" + hashlib.sha256(item["url"].encode()).hexdigest()[:20]
+                    if any((self.paths.downloads / f"{safe_stem}{ext}").is_file() for ext in IMAGE_EXTENSIONS):
+                        skipped += 1
+                        continue
+                    safe_name = f"{safe_stem}.jpg"
                     try:
                         path, width, height, origin = download_image(item["url"], self.paths.downloads / safe_name, origin_url=item["origin"])
                         self.catalog.upsert_image(str(path), source_name, width, height, path.stat().st_size, item.get("title", ""), origin)
@@ -266,13 +321,20 @@ class WallpaperApp:
     def _apply(self, path: Path, record_history: bool = True) -> None:
         try:
             wallpaper_path = path
+            rendered_dir = self.paths.cache / "rendered"
+            rendered: Path | None = None
             if self.quote_enabled and self.quote_text.strip():
                 stat = path.stat()
                 render_config = {"path": str(path), "mtime": stat.st_mtime_ns, "size": stat.st_size, "quote": self.quote_text, "author": self.quote_author, "style": self.quote_style, "font_size": self.quote_font_size, "color": self.quote_color, "opacity": self.quote_bg_opacity, "width": self.quote_width, "hpos": self.quote_hpos, "vpos": self.quote_vpos}
-                rendered = self.paths.cache / "rendered" / (hashlib.sha256(json.dumps(render_config, sort_keys=True).encode()).hexdigest() + ".jpg")
-                wallpaper_path = render_quote(path, rendered, self.quote_text, self.quote_author, font_size=self.quote_font_size, text_color=self.quote_color, background_opacity=self.quote_bg_opacity, width_percent=self.quote_width, hpos=self.quote_hpos, vpos=self.quote_vpos, style=self.quote_style)
+                rendered = rendered_dir / (hashlib.sha256(json.dumps(render_config, sort_keys=True).encode()).hexdigest() + ".jpg")
+                if rendered.is_file() and rendered.stat().st_size > 0:
+                    os.utime(rendered, None)
+                    wallpaper_path = rendered
+                else:
+                    wallpaper_path = render_quote(path, rendered, self.quote_text, self.quote_author, font_size=self.quote_font_size, text_color=self.quote_color, background_opacity=self.quote_bg_opacity, width_percent=self.quote_width, hpos=self.quote_hpos, vpos=self.quote_vpos, style=self.quote_style)
             with self.apply_lock:
                 set_wallpaper(wallpaper_path)
+            prune_render_cache(rendered_dir, keep=rendered)
             self.current = path
             self.catalog.set_setting("current", str(path))
             if record_history:

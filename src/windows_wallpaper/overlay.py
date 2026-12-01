@@ -33,7 +33,8 @@ def _font(size: int, font_name: str = ""):
 
 
 def render_quote(source: Path, target: Path, quote: str, author: str, *, font_size: int = 42, text_color: str = "#ffffff", background_opacity: int = 45, width_percent: int = 68, hpos: int = 50, vpos: int = 78, style: str = "classic", font_name: str = "") -> Path:
-    image = Image.open(source).convert("RGBA")
+    with Image.open(source) as src:
+        image = src.convert("RGBA")
     width, height = image.size
     palette = STYLES.get(style, STYLES["classic"])
     color = text_color or palette["color"]
@@ -76,7 +77,13 @@ def render_quote(source: Path, target: Path, quote: str, author: str, *, font_si
     if author_text:
         draw.text((center_x, top + quote_h + size // 3), author_text, font=author_font, fill=color, anchor="ma")
     target.parent.mkdir(parents=True, exist_ok=True)
-    image.convert("RGB").save(target, quality=94, format="JPEG")
+    tmp_target = target.with_name(f".{target.stem}.tmp{target.suffix}")
+    try:
+        image.convert("RGB").save(tmp_target, quality=94, format="JPEG")
+        tmp_target.replace(target)
+    except Exception:
+        tmp_target.unlink(missing_ok=True)
+        raise
     return target
 
 

@@ -1,8 +1,11 @@
+import os
 from pathlib import Path
 
 import pytest
 
-from windows_wallpaper.paths import get_paths
+from windows_wallpaper import app as app_module
+from windows_wallpaper.app import RENDER_CACHE_MAX_FILES, WallpaperApp, prune_render_cache
+from windows_wallpaper.paths import AppPaths, get_paths
 from windows_wallpaper.overlay import STYLES, render_quote
 from windows_wallpaper.providers import download_image
 from windows_wallpaper.storage import Catalog
@@ -80,3 +83,53 @@ def test_catalog_persists_quote_rotation_settings(tmp_path):
     assert catalog.get_setting("quote_providers") == ["quotable", "funny"]
     assert catalog.get_setting("quote_rotation_interval") == 45
     catalog.close()
+
+
+def test_prune_render_cache_caps_files_and_bytes_and_preserves_keep(tmp_path):
+    cache_dir = tmp_path / "rendered"
+    cache_dir.mkdir(parents=True)
+    files = []
+    for index in range(5):
+        p = cache_dir / f"item-{index}.jpg"
+        p.write_bytes(b"x" * 100)
+        os.utime(p, (1000 + index, 1000 + index))
+        files.append(p)
+
+    removed = prune_render_cache(cache_dir, keep=files[0], max_files=3, max_bytes=250)
+    remaining = {p.name for p in cache_dir.iterdir()}
+    assert removed == 3
+    assert remaining == {"item-0.jpg", "item-4.jpg"}
+
+
+def test_apply_reuses_cached_render_and_prunes_old_renders(monkeypatch, tmp_path):
+    root = tmp_path / "app"
+    paths = AppPaths(root, root / "config", root / "cache", root / "logs", root / "downloads", root / "favorites", root / "wallpapers.sqlite3")
+    source = tmp_path / "wall.jpg"
+    Image.new("RGB", (1280, 720), "#234").save(source)
+
+    render_calls = 0
+    real_render = render_quote
+
+    def counting_render(*args, **kwargs):
+        nonlocal render_calls
+        render_calls += 1
+        return real_render(*args, **kwargs)
+
+    monkeypatch.setattr(app_module, "render_quote", counting_render)
+    monkeypatch.setattr(app_module, "set_wallpaper", lambda _path: None)
+
+    app = WallpaperApp(paths)
+    try:
+        app.quote_enabled = True
+        for i in range(5):
+            app.quote_text = f"Quote number {i}"
+            app._apply(source)
+        assert render_calls == 5
+
+        app._apply(source)
+        assert render_calls == 5
+
+        rendered_files = list((paths.cache / "rendered").iterdir())
+        assert len(rendered_files) <= RENDER_CACHE_MAX_FILES
+    finally:
+        app.close()
