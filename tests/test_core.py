@@ -5,11 +5,12 @@ import pytest
 
 from windows_wallpaper import app as app_module
 from windows_wallpaper.app import RENDER_CACHE_MAX_FILES, WallpaperApp, prune_render_cache
-from windows_wallpaper.paths import AppPaths, get_paths
-from windows_wallpaper.overlay import STYLES, render_quote
+from windows_wallpaper.paths import AppPaths, get_asset_path, get_paths
+from windows_wallpaper.overlay import STYLES, render_quote, render_quote_image
 from windows_wallpaper.providers import download_image
 from windows_wallpaper.storage import Catalog
-from windows_wallpaper.quotes import funny_quote
+from windows_wallpaper.quotes import QUOTE_PROVIDERS, funny_quote, normalize_provider
+from windows_wallpaper.wallpaper import WALLPAPER_FIT_MODES
 from PIL import Image
 
 
@@ -116,7 +117,7 @@ def test_apply_reuses_cached_render_and_prunes_old_renders(monkeypatch, tmp_path
         return real_render(*args, **kwargs)
 
     monkeypatch.setattr(app_module, "render_quote", counting_render)
-    monkeypatch.setattr(app_module, "set_wallpaper", lambda _path: None)
+    monkeypatch.setattr(app_module, "set_wallpaper", lambda _path, **_kw: None)
 
     app = WallpaperApp(paths)
     try:
@@ -133,3 +134,29 @@ def test_apply_reuses_cached_render_and_prunes_old_renders(monkeypatch, tmp_path
         assert len(rendered_files) <= RENDER_CACHE_MAX_FILES
     finally:
         app.close()
+
+
+def test_legacy_quotable_provider_migrates_to_live_provider(tmp_path):
+    assert normalize_provider("quotable") == "dummyjson"
+    assert any(key == "zenquotes" for key, _ in QUOTE_PROVIDERS)
+    root = tmp_path / "app"
+    paths = AppPaths(root, root / "config", root / "cache", root / "logs", root / "downloads", root / "favorites", root / "wallpapers.sqlite3").create()
+    catalog = Catalog(paths.database)
+    catalog.set_setting("quote_providers", ["quotable"])
+    catalog.close()
+
+    app = WallpaperApp(paths)
+    try:
+        assert app.quote_providers == ["dummyjson"]
+    finally:
+        app.close()
+
+
+def test_assets_and_fit_modes_and_in_memory_preview():
+    assert get_asset_path("prismwall.png").is_file()
+    assert get_asset_path("prismwall.ico").is_file()
+    assert {"fill", "fit", "stretch", "tile", "center", "span"}.issubset(WALLPAPER_FIT_MODES)
+    base = Image.new("RGB", (460, 260), "#112233")
+    out = render_quote_image(base, "Stay sharp", "PrismWall", style="glass", scale_width=1920)
+    assert out.size == base.size
+    assert out.tobytes() != base.tobytes()

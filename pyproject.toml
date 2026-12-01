@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "windows-wallpaper"
-version = "0.3.3"
-description = "Lightweight Windows wallpaper manager with sources and quote overlays"
+version = "1.0.0"
+description = "PrismWall — lightweight Windows wallpaper & quote studio"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = ["Pillow>=10.0", "requests>=2.31"]
@@ -18,3 +18,6 @@ windows-wallpaper = "windows_wallpaper.__main__:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+windows_wallpaper = ["assets/*"]

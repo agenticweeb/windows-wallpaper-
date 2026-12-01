@@ -32,3 +32,18 @@ def get_paths(portable: bool = False) -> AppPaths:
         root = base / "WindowsWallpaper"
     config = root / "config"
     return AppPaths(root, config, root / "cache", root / "logs", root / "downloads", root / "favorites", root / "wallpapers.sqlite3")
+
+
+def get_asset_path(name: str) -> Path:
+    candidates: list[Path] = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.append(Path(meipass) / "windows_wallpaper" / "assets" / name)
+        candidates.append(Path(meipass) / "assets" / name)
+    pkg_dir = Path(__file__).resolve().parent
+    candidates.append(pkg_dir / "assets" / name)
+    candidates.append(pkg_dir.parent.parent / "assets" / name)
+    for path in candidates:
+        if path.is_file():
+            return path
+    return candidates[0]

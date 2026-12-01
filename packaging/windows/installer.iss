@@ -1,7 +1,7 @@
-#define AppName "Windows Wallpaper"
-#define AppPublisher "Windows Wallpaper contributors"
+#define AppName "PrismWall"
+#define AppPublisher "PrismWall"
 #ifndef AppVersion
-  #define AppVersion "0.3.3"
+  #define AppVersion "1.0.0"
 #endif
 #define AppExeName "WindowsWallpaper.exe"
 
@@ -10,6 +10,7 @@ AppId={{B1A3B91D-28E2-4CE0-BF73-2F2C6D2B1E9C}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
+SetupIconFile=..\..\assets\prismwall.ico
 DefaultDirName={localappdata}\Programs\WindowsWallpaper
 DefaultGroupName={#AppName}
 UninstallDisplayIcon={app}\{#AppExeName}

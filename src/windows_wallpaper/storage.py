@@ -103,6 +103,17 @@ class Catalog:
         with self._lock, self.conn:
             self.conn.execute("UPDATE images SET favorite=? WHERE path=?", (int(value), path))
 
+    def delete_image(self, path: str) -> None:
+        with self._lock, self.conn:
+            self.conn.execute("DELETE FROM images WHERE path=?", (path,))
+            self.conn.execute("DELETE FROM history WHERE path=?", (path,))
+
+    def stats(self) -> dict[str, int]:
+        with self._lock:
+            total = self.conn.execute("SELECT COUNT(*) FROM images WHERE bad=0").fetchone()[0]
+            favs = self.conn.execute("SELECT COUNT(*) FROM images WHERE bad=0 AND favorite=1").fetchone()[0]
+        return {"total": int(total), "favorites": int(favs)}
+
     def favorites(self) -> list[sqlite3.Row]:
         with self._lock:
             return list(self.conn.execute("SELECT * FROM images WHERE favorite=1 ORDER BY last_used DESC"))

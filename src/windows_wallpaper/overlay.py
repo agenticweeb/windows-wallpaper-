@@ -32,16 +32,32 @@ def _font(size: int, font_name: str = ""):
     return ImageFont.load_default()
 
 
-def render_quote(source: Path, target: Path, quote: str, author: str, *, font_size: int = 42, text_color: str = "#ffffff", background_opacity: int = 45, width_percent: int = 68, hpos: int = 50, vpos: int = 78, style: str = "classic", font_name: str = "") -> Path:
-    with Image.open(source) as src:
-        image = src.convert("RGBA")
+def render_quote_image(
+    base_image: Image.Image,
+    quote: str,
+    author: str,
+    *,
+    font_size: int = 42,
+    text_color: str = "#ffffff",
+    background_opacity: int = 45,
+    width_percent: int = 68,
+    hpos: int = 50,
+    vpos: int = 78,
+    style: str = "classic",
+    font_name: str = "",
+    scale_width: int | None = None,
+) -> Image.Image:
+    """Render quote overlay onto a copy of base_image in memory."""
+    image = base_image.convert("RGBA")
     width, height = image.size
+    ref_width = scale_width or width
+    scale = width / ref_width if ref_width else 1.0
     palette = STYLES.get(style, STYLES["classic"])
     color = text_color or palette["color"]
-    size = max(14, min(160, int(font_size * max(1, width / 1920))))
+    size = max(10, min(160, int(font_size * max(1.0, ref_width / 1920) * scale)))
     font = _font(size, font_name)
-    author_font = _font(max(14, int(size * 0.56)), font_name)
-    max_width = max(200, int(width * max(10, min(95, width_percent)) / 100))
+    author_font = _font(max(9, int(size * 0.56)), font_name)
+    max_width = max(int(80 * scale), int(width * max(10, min(95, width_percent)) / 100))
     draw = ImageDraw.Draw(image, "RGBA")
     words = quote.split()
     lines, line = [], ""
@@ -50,11 +66,13 @@ def render_quote(source: Path, target: Path, quote: str, author: str, *, font_si
         if draw.textbbox((0, 0), candidate, font=font)[2] <= max_width or not line:
             line = candidate
         else:
-            lines.append(line); line = word
-    if line: lines.append(line)
+            lines.append(line)
+            line = word
+    if line:
+        lines.append(line)
     lines = lines[:8]
     text = "\n".join(lines)
-    spacing = int(size * 0.25)
+    spacing = max(2, int(size * 0.25))
     bbox = draw.multiline_textbbox((0, 0), text, font=font, spacing=spacing, align="center")
     quote_w, quote_h = bbox[2] - bbox[0], bbox[3] - bbox[1]
     author_text = f"— {author}" if author else ""
@@ -63,23 +81,41 @@ def render_quote(source: Path, target: Path, quote: str, author: str, *, font_si
     center_x = int(width * max(0, min(100, hpos)) / 100)
     top = int((height - total_h) * max(0, min(100, vpos)) / 100)
     left = center_x - quote_w // 2
-    pad = max(18, size // 2)
+    pad = max(8, size // 2)
     panel_alpha = max(0, min(100, background_opacity)) * 255 // 100
-    draw.rounded_rectangle((left - pad, top - pad, left + quote_w + pad, top + total_h + pad), radius=pad // 2, fill=(*palette["panel"], panel_alpha))
+    draw.rounded_rectangle((left - pad, top - pad, left + quote_w + pad, top + total_h + pad), radius=max(4, pad // 2), fill=(*palette["panel"], panel_alpha))
     if palette["glow"]:
         glow = Image.new("RGBA", image.size, (0, 0, 0, 0))
         glow_draw = ImageDraw.Draw(glow, "RGBA")
-        glow_draw.multiline_text((center_x, top), text, font=font, fill=(*_rgb(color), 210), anchor="ma", align="center", spacing=spacing, stroke_width=max(3, size // 8), stroke_fill=(*_rgb(color), 180))
-        image = Image.alpha_composite(image, glow.filter(ImageFilter.GaussianBlur(max(3, size // 10))))
+        glow_draw.multiline_text((center_x, top), text, font=font, fill=(*_rgb(color), 210), anchor="ma", align="center", spacing=spacing, stroke_width=max(2, size // 8), stroke_fill=(*_rgb(color), 180))
+        image = Image.alpha_composite(image, glow.filter(ImageFilter.GaussianBlur(max(2, size // 10))))
         draw = ImageDraw.Draw(image, "RGBA")
     stroke = (0, 0, 0, 150) if palette["shadow"] else (0, 0, 0, 0)
     draw.multiline_text((center_x, top), text, font=font, fill=color, anchor="ma", align="center", spacing=spacing, stroke_width=1 if palette["shadow"] else 0, stroke_fill=stroke)
     if author_text:
         draw.text((center_x, top + quote_h + size // 3), author_text, font=author_font, fill=color, anchor="ma")
+    return image.convert("RGB")
+
+
+def render_quote(source: Path, target: Path, quote: str, author: str, *, font_size: int = 42, text_color: str = "#ffffff", background_opacity: int = 45, width_percent: int = 68, hpos: int = 50, vpos: int = 78, style: str = "classic", font_name: str = "") -> Path:
+    with Image.open(source) as src:
+        rendered = render_quote_image(
+            src,
+            quote,
+            author,
+            font_size=font_size,
+            text_color=text_color,
+            background_opacity=background_opacity,
+            width_percent=width_percent,
+            hpos=hpos,
+            vpos=vpos,
+            style=style,
+            font_name=font_name,
+        )
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp_target = target.with_name(f".{target.stem}.tmp{target.suffix}")
     try:
-        image.convert("RGB").save(tmp_target, quality=94, format="JPEG")
+        rendered.save(tmp_target, quality=94, format="JPEG")
         tmp_target.replace(target)
     except Exception:
         tmp_target.unlink(missing_ok=True)

@@ -2,17 +2,16 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
-import re
 import socket
 import tempfile
 from pathlib import Path
-from typing import Callable
 from urllib.parse import urljoin, urlparse
 
 import requests
-from PIL import Image, UnidentifiedImageError
+from PIL import Image
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp", ".tif", ".tiff"}
+USER_AGENT = "PrismWall/1.0 (Windows desktop wallpaper manager)"
 
 
 def _safe_remote_url(url: str) -> None:
@@ -43,9 +42,9 @@ def scan_folder(folder: Path, limit: int = 10000):
             try:
                 if path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS:
                     with Image.open(path) as image:
-                        image.verify()
-                    with Image.open(path) as image:
-                        yield path, image.width, image.height, path.stat().st_size
+                        width, height = image.width, image.height
+                    if width >= 200 and height >= 200:
+                        yield path, width, height, path.stat().st_size
                         count += 1
             except Exception:
                 continue
@@ -63,7 +62,7 @@ def download_image(url: str, target: Path, timeout: tuple[int, int] = (10, 30), 
     try:
         for _ in range(6):
             _safe_remote_url(current_url)
-            response = session.get(current_url, stream=True, timeout=timeout, allow_redirects=False, headers={"User-Agent": "WindowsWallpaper/0.3"})
+            response = session.get(current_url, stream=True, timeout=timeout, allow_redirects=False, headers={"User-Agent": USER_AGENT})
             if response.is_redirect or response.is_permanent_redirect:
                 location = response.headers.get("Location")
                 response.close()
@@ -89,7 +88,8 @@ def download_image(url: str, target: Path, timeout: tuple[int, int] = (10, 30), 
                     raise ValueError("Remote image is too large")
                 handle.write(chunk)
     finally:
-        response.close()
+        if response is not None:
+            response.close()
         session.close()
     try:
         with Image.open(partial) as image:
@@ -111,7 +111,7 @@ def download_image(url: str, target: Path, timeout: tuple[int, int] = (10, 30), 
 
 
 def bing_images() -> list[dict[str, str]]:
-    response = requests.get("https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=en-US", timeout=(10, 20), headers={"User-Agent": "WindowsWallpaper/0.3"})
+    response = requests.get("https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=en-US", timeout=(10, 20), headers={"User-Agent": USER_AGENT})
     response.raise_for_status()
     items = []
     for item in response.json().get("images", []):
@@ -123,15 +123,80 @@ def bing_images() -> list[dict[str, str]]:
     return items
 
 
-def wallhaven_images(query: str = "anime", page: int = 1) -> list[dict[str, str]]:
+def wallhaven_images(query: str = "anime", page: int = 1, sorting: str = "random") -> list[dict[str, str]]:
+    sort_mode = sorting if sorting in {"random", "toplist", "date_added", "favorites", "views"} else "random"
     response = requests.get(
         "https://wallhaven.cc/api/v1/search",
-        params={"q": query or "anime", "categories": "111", "purity": "100", "sorting": "random", "page": page},
+        params={"q": query or "landscape", "categories": "111", "purity": "100", "sorting": sort_mode, "atleast": "1920x1080", "page": page},
         timeout=(10, 20),
-        headers={"User-Agent": "WindowsWallpaper/0.3"},
+        headers={"User-Agent": USER_AGENT},
     )
     response.raise_for_status()
-    return [{"url": item["path"], "origin": item.get("url", "https://wallhaven.cc"), "title": query or "Anime"} for item in response.json().get("data", []) if item.get("path")]
+    return [{"url": item["path"], "origin": item.get("url", "https://wallhaven.cc"), "title": f"{query or 'Wallhaven'} · {item.get('resolution', '')}".strip(" ·")} for item in response.json().get("data", []) if item.get("path")]
+
+
+def nasa_apod_images(count: int = 8) -> list[dict[str, str]]:
+    response = requests.get(
+        "https://api.nasa.gov/planetary/apod",
+        params={"api_key": "DEMO_KEY", "count": min(12, max(1, count))},
+        timeout=(10, 20),
+        headers={"User-Agent": USER_AGENT},
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if not isinstance(payload, list):
+        return []
+    items = []
+    for entry in payload:
+        if entry.get("media_type") != "image":
+            continue
+        img_url = entry.get("hdurl") or entry.get("url", "")
+        if img_url:
+            items.append({
+                "url": img_url,
+                "origin": f"https://apod.nasa.gov/apod/astropix.html",
+                "title": entry.get("title", "NASA Astronomy Picture"),
+            })
+    return items
+
+
+def wikimedia_featured_images(limit: int = 10) -> list[dict[str, str]]:
+    response = requests.get(
+        "https://commons.wikimedia.org/w/api.php",
+        params={
+            "action": "query",
+            "generator": "categorymembers",
+            "gcmtitle": "Category:Featured_pictures_on_Wikimedia_Commons",
+            "gcmtype": "file",
+            "gcmlimit": min(20, max(1, limit)),
+            "gcmsort": "timestamp",
+            "gcmdir": "desc",
+            "prop": "imageinfo",
+            "iiprop": "url|size|extmetadata",
+            "iiurlwidth": "2560",
+            "format": "json",
+        },
+        timeout=(10, 20),
+        headers={"User-Agent": USER_AGENT},
+    )
+    response.raise_for_status()
+    pages = response.json().get("query", {}).get("pages", {})
+    items = []
+    for page in pages.values():
+        infos = page.get("imageinfo") or []
+        if not infos:
+            continue
+        info = infos[0]
+        width = int(info.get("width") or 0)
+        height = int(info.get("height") or 0)
+        if width < 1200 or height < 720:
+            continue
+        url = info.get("thumburl") or info.get("url")
+        if not url or not url.lower().split("?")[0].endswith((".jpg", ".jpeg", ".png", ".webp")):
+            continue
+        title = str(page.get("title", "Wikimedia Featured")).removeprefix("File:").rsplit(".", 1)[0]
+        items.append({"url": url, "origin": info.get("descriptionurl", "https://commons.wikimedia.org"), "title": title})
+    return items
 
 
 def reddit_images(subreddit: str = "Animewallpaper", limit: int = 30) -> list[dict[str, str]]:
@@ -139,7 +204,7 @@ def reddit_images(subreddit: str = "Animewallpaper", limit: int = 30) -> list[di
         f"https://www.reddit.com/r/{subreddit.strip() or 'Animewallpaper'}/hot.json",
         params={"limit": min(100, max(1, limit))},
         timeout=(10, 20),
-        headers={"User-Agent": "WindowsWallpaper/0.3 (wallpaper manager)"},
+        headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) PrismWall/1.0"},
     )
     response.raise_for_status()
     items = []

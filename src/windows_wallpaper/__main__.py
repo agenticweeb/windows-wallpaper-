@@ -29,7 +29,7 @@ def _acquire_single_instance():
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Lightweight Windows wallpaper manager")
+    parser = argparse.ArgumentParser(description="PrismWall — lightweight Windows wallpaper & quote studio")
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--portable", action="store_true")
@@ -50,7 +50,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     instance = _acquire_single_instance()
     if instance is False:
-        print("Windows Wallpaper is already running.", file=sys.stderr)
+        print("PrismWall is already running.", file=sys.stderr)
         return 0
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     app = WallpaperApp(get_paths(args.portable))
