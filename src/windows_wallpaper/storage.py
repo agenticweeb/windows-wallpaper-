@@ -114,6 +114,11 @@ class Catalog:
             favs = self.conn.execute("SELECT COUNT(*) FROM images WHERE bad=0 AND favorite=1").fetchone()[0]
         return {"total": int(total), "favorites": int(favs)}
 
+    def local_known_metadata(self) -> dict[str, tuple[int, int, int]]:
+        with self._lock:
+            rows = self.conn.execute("SELECT path, bytes, width, height FROM images WHERE source='local' AND bad=0").fetchall()
+        return {str(row[0]): (int(row[1]), int(row[2]), int(row[3])) for row in rows}
+
     def favorites(self) -> list[sqlite3.Row]:
         with self._lock:
             return list(self.conn.execute("SELECT * FROM images WHERE favorite=1 ORDER BY last_used DESC"))

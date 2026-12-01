@@ -138,10 +138,17 @@ class WallpaperApp:
         self.quote_fetching = False
         self.quote_wake_event = threading.Event()
         self.quote_provider_index = 0
+        self._action_queue: queue.Queue = queue.Queue()
+        self._action_thread = threading.Thread(target=self._action_loop, name="actions", daemon=True)
+        self._scan_lock = threading.Lock()
 
     def start(self) -> None:
         prune_render_cache(self.paths.cache / "rendered")
-        self.scan()
+        if not self._action_thread.is_alive():
+            if self._action_thread.ident is not None:
+                self._action_thread = threading.Thread(target=self._action_loop, name="actions", daemon=True)
+            self._action_thread.start()
+        self.scan_async()
         if not self.thread.is_alive():
             if self.thread.ident is not None:
                 self.thread = threading.Thread(target=self._rotation_loop, name="rotation", daemon=True)
@@ -151,13 +158,37 @@ class WallpaperApp:
                 self.quote_thread = threading.Thread(target=self._quote_rotation_loop, name="quote-rotation", daemon=True)
             self.quote_thread.start()
 
+    def _action_loop(self) -> None:
+        while not self.stop_event.is_set():
+            try:
+                fn = self._action_queue.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            if fn is None:
+                break
+            try:
+                fn()
+            except Exception:
+                log.exception("Background action failed")
+
+    def enqueue_action(self, fn) -> None:
+        self._action_queue.put(fn)
+
+    def scan_async(self) -> None:
+        t = threading.Thread(target=self.scan, name="scan", daemon=True)
+        self.workers.append(t)
+        t.start()
+
     def close(self) -> None:
         self.stop_event.set()
+        self._action_queue.put(None)
         self.download_cancel.set()
         for ev in self.source_cancels.values():
             ev.set()
         self.wake_event.set()
         self.quote_wake_event.set()
+        if self._action_thread.is_alive():
+            self._action_thread.join(timeout=5)
         if self.thread.is_alive():
             self.thread.join(timeout=10)
         if self.quote_thread.is_alive():
@@ -228,17 +259,21 @@ class WallpaperApp:
         self.scan()
 
     def scan(self) -> int:
-        count = 0
-        valid_paths: set[str] = set()
-        for folder in self.folders:
-            for path, width, height, size in scan_folder(folder):
-                resolved = str(path.resolve())
-                valid_paths.add(resolved)
-                self.catalog.upsert_image(resolved, "local", width, height, size)
-                count += 1
-        self.catalog.reconcile_local(valid_paths)
-        self.events.put(("status", f"Library synced · {count} local image(s)"))
-        return count
+        with self._scan_lock:
+            count = 0
+            valid_paths: set[str] = set()
+            known = self.catalog.local_known_metadata()
+            for folder in self.folders:
+                for path, width, height, size in scan_folder(folder, known_sizes=known):
+                    resolved = str(path.resolve())
+                    valid_paths.add(resolved)
+                    if resolved not in known or known[resolved] != (size, width, height):
+                        self.catalog.upsert_image(resolved, "local", width, height, size)
+                    count += 1
+            self.catalog.reconcile_local(valid_paths)
+            self.events.put(("scan_complete", count))
+            self.events.put(("status", f"Library synced · {count} local image(s)"))
+            return count
 
     def download_bing(self) -> bool:
         return self._download_items("bing", bing_images, "Bing Daily")
@@ -403,6 +438,9 @@ class WallpaperApp:
     def next(self) -> None:
         self._change_wallpaper()
 
+    def next_async(self) -> None:
+        self.enqueue_action(self._change_wallpaper)
+
     def previous(self) -> None:
         history = self.catalog.history(20)
         paths = [Path(row[0]) for row in history if Path(row[0]).exists()]
@@ -416,6 +454,15 @@ class WallpaperApp:
             self._apply(distinct[0])
         else:
             self.events.put(("status", "No previous wallpaper is available"))
+
+    def previous_async(self) -> None:
+        self.enqueue_action(self.previous)
+
+    def apply_async(self, path: Path, record_history: bool = True) -> None:
+        self.enqueue_action(lambda: self._apply(path, record_history=record_history))
+
+    def apply_current_async(self) -> None:
+        self.enqueue_action(self.apply_current)
 
     def favorite(self, path: Path | None = None) -> None:
         target_src = path or self.current

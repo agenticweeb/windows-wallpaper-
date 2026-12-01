@@ -11,3 +11,5 @@ portable.flag
 data/
 
 .vercel/
+.vercel
+.env*

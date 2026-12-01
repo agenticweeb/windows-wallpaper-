@@ -30,7 +30,7 @@ def _safe_remote_url(url: str) -> None:
         raise ValueError("Could not resolve image host") from exc
 
 
-def scan_folder(folder: Path, limit: int = 10000):
+def scan_folder(folder: Path, limit: int = 10000, known_sizes: dict[str, tuple[int, int, int]] | None = None):
     count = 0
     if not folder.exists():
         return
@@ -41,10 +41,18 @@ def scan_folder(folder: Path, limit: int = 10000):
                 break
             try:
                 if path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS:
+                    size = path.stat().st_size
+                    resolved = str(path.resolve())
+                    if known_sizes and resolved in known_sizes:
+                        k_size, k_w, k_h = known_sizes[resolved]
+                        if k_size == size and k_w >= 200 and k_h >= 200:
+                            yield path, k_w, k_h, size
+                            count += 1
+                            continue
                     with Image.open(path) as image:
                         width, height = image.width, image.height
                     if width >= 200 and height >= 200:
-                        yield path, width, height, path.stat().st_size
+                        yield path, width, height, size
                         count += 1
             except Exception:
                 continue

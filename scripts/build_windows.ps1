@@ -15,7 +15,7 @@ $inno = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
 if (-not (Test-Path $inno)) { throw "Inno Setup compiler not found at $inno" }
 & $inno "/DAppVersion=$version" 'packaging/windows/installer.iss'
 
-Compress-Archive -Path 'dist/WindowsWallpaper/*' -DestinationPath "dist/windows-wallpaper-$version-win-x64-portable.zip" -Force
+Compress-Archive -Path 'dist/PrismWall/*' -DestinationPath "dist/windows-wallpaper-$version-win-x64-portable.zip" -Force
 Get-FileHash 'dist/installer/*.exe', 'dist/*.zip' -Algorithm SHA256 |
   ForEach-Object { "$($_.Hash)  $($_.Path | Split-Path -Leaf)" } |
   Set-Content 'dist/SHA256SUMS.txt'

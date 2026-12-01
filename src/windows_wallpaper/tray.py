@@ -7,13 +7,14 @@ from typing import Callable
 
 
 class SystemTray:
-    """Lightweight native Windows system tray icon using Shell_NotifyIconW."""
+    """Native Windows system tray icon + global hotkeys via Win32 ctypes."""
 
     def __init__(
         self,
         icon_path: Path | None,
         tooltip: str,
         on_show: Callable[[], None],
+        on_mini: Callable[[], None],
         on_next: Callable[[], None],
         on_previous: Callable[[], None],
         on_toggle_pause: Callable[[], None],
@@ -24,6 +25,7 @@ class SystemTray:
         self.icon_path = icon_path
         self.tooltip = tooltip[:120]
         self.on_show = on_show
+        self.on_mini = on_mini
         self.on_next = on_next
         self.on_previous = on_previous
         self.on_toggle_pause = on_toggle_pause
@@ -64,7 +66,7 @@ class SystemTray:
 
         WM_DESTROY = 0x0002
         WM_CLOSE = 0x0010
-        WM_COMMAND = 0x0111
+        WM_HOTKEY = 0x0312
         WM_LBUTTONUP = 0x0202
         WM_LBUTTONDBLCLK = 0x0203
         WM_RBUTTONUP = 0x0205
@@ -87,12 +89,26 @@ class SystemTray:
         TPM_RIGHTBUTTON = 0x0002
         TPM_RETURNCMD = 0x0100
 
+        MOD_ALT = 0x0001
+        MOD_CONTROL = 0x0002
+        MOD_NOREPEAT = 0x4000
+        VK_LEFT = 0x25
+        VK_RIGHT = 0x27
+        VK_SPACE = 0x20
+        VK_Q = 0x51
+
+        HK_NEXT = 1
+        HK_PREV = 2
+        HK_PAUSE = 3
+        HK_QUOTE = 4
+
         ID_SHOW = 1001
-        ID_NEXT = 1002
-        ID_PREV = 1003
-        ID_PAUSE = 1004
-        ID_QUOTE = 1005
-        ID_QUIT = 1006
+        ID_MINI = 1002
+        ID_NEXT = 1003
+        ID_PREV = 1004
+        ID_PAUSE = 1005
+        ID_QUOTE = 1006
+        ID_QUIT = 1007
 
         WNDPROCTYPE = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
 
@@ -144,13 +160,14 @@ class SystemTray:
 
         def show_menu(hwnd):
             menu = user32.CreatePopupMenu()
-            user32.AppendMenuW(menu, MF_STRING, ID_SHOW, "Open PrismWall")
+            user32.AppendMenuW(menu, MF_STRING, ID_SHOW, "Open PrismWall Studio")
+            user32.AppendMenuW(menu, MF_STRING, ID_MINI, "Toggle Floating Mini-Bar")
             user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
-            user32.AppendMenuW(menu, MF_STRING, ID_NEXT, "Next Wallpaper")
-            user32.AppendMenuW(menu, MF_STRING, ID_PREV, "Previous Wallpaper")
-            pause_label = "Resume Rotation" if self.is_paused() else "Pause Rotation"
+            user32.AppendMenuW(menu, MF_STRING, ID_NEXT, "Next Wallpaper\tCtrl+Alt+Right")
+            user32.AppendMenuW(menu, MF_STRING, ID_PREV, "Previous Wallpaper\tCtrl+Alt+Left")
+            pause_label = "Resume Rotation\tCtrl+Alt+Space" if self.is_paused() else "Pause Rotation\tCtrl+Alt+Space"
             user32.AppendMenuW(menu, MF_STRING, ID_PAUSE, pause_label)
-            user32.AppendMenuW(menu, MF_STRING, ID_QUOTE, "New Quote Now")
+            user32.AppendMenuW(menu, MF_STRING, ID_QUOTE, "New Quote Now\tCtrl+Alt+Q")
             user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
             user32.AppendMenuW(menu, MF_STRING, ID_QUIT, "Quit PrismWall")
             pt = POINT()
@@ -160,6 +177,8 @@ class SystemTray:
             user32.DestroyMenu(menu)
             if cmd == ID_SHOW:
                 self.on_show()
+            elif cmd == ID_MINI:
+                self.on_mini()
             elif cmd == ID_NEXT:
                 self.on_next()
             elif cmd == ID_PREV:
@@ -178,10 +197,22 @@ class SystemTray:
                 elif lparam == WM_RBUTTONUP:
                     show_menu(hwnd)
                 return 0
+            if msg == WM_HOTKEY:
+                if wparam == HK_NEXT:
+                    self.on_next()
+                elif wparam == HK_PREV:
+                    self.on_previous()
+                elif wparam == HK_PAUSE:
+                    self.on_toggle_pause()
+                elif wparam == HK_QUOTE:
+                    self.on_new_quote()
+                return 0
             if msg == WM_CLOSE:
                 user32.DestroyWindow(hwnd)
                 return 0
             if msg == WM_DESTROY:
+                for hk in (HK_NEXT, HK_PREV, HK_PAUSE, HK_QUOTE):
+                    user32.UnregisterHotKey(hwnd, hk)
                 if self._nid is not None:
                     shell32.Shell_NotifyIconW(NIM_DELETE, ctypes.byref(self._nid))
                     self._nid = None
@@ -212,6 +243,11 @@ class SystemTray:
             nid.szTip = self.tooltip
             self._nid = nid
             shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(nid))
+            mods = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT
+            user32.RegisterHotKey(hwnd, HK_NEXT, mods, VK_RIGHT)
+            user32.RegisterHotKey(hwnd, HK_PREV, mods, VK_LEFT)
+            user32.RegisterHotKey(hwnd, HK_PAUSE, mods, VK_SPACE)
+            user32.RegisterHotKey(hwnd, HK_QUOTE, mods, VK_Q)
         self._ready.set()
 
         msg = wintypes.MSG()

@@ -95,7 +95,13 @@ class MainWindow:
         self._library_thumb_labels: dict[str, tk.Label] = {}
         self._selected_library_path: Path | None = app.current
         self._recent_thumbs: list[ImageTk.PhotoImage] = []
+        self._recent_labels: dict[str, tk.Label] = {}
         self._feed_thumbs: list[ImageTk.PhotoImage] = []
+        self._hero_gen = 0
+        self._hero_queue: queue.Queue[tuple[int, Path, Image.Image, int, int, float]] = queue.Queue()
+        self._mini_win: tk.Toplevel | None = None
+        self._mini_pause_btn: ttk.Button | None = None
+        self._mini_icon_photo: ImageTk.PhotoImage | None = None
 
         self._source_widgets: dict[str, dict[str, object]] = {}
 
@@ -110,10 +116,11 @@ class MainWindow:
         ico_path = get_asset_path("prismwall.ico")
         self.tray = SystemTray(
             icon_path=ico_path if ico_path.is_file() else None,
-            tooltip=f"PrismWall v{__version__}",
+            tooltip=f"PrismWall v{__version__} (Ctrl+Alt+Right/Left)",
             on_show=lambda: self.root.after(0, self.show),
-            on_next=lambda: self.root.after(0, self.app.next),
-            on_previous=lambda: self.root.after(0, self.app.previous),
+            on_mini=lambda: self.root.after(0, self.toggle_mini_bar),
+            on_next=lambda: self.root.after(0, self.app.next_async),
+            on_previous=lambda: self.root.after(0, self.app.previous_async),
             on_toggle_pause=lambda: self.root.after(0, self._toggle_pause),
             on_new_quote=lambda: self.root.after(0, self._fetch_quote),
             on_quit=lambda: self.root.after(0, self.quit),
@@ -220,12 +227,13 @@ class MainWindow:
 
         quick = ttk.Frame(header)
         quick.pack(side="right", pady=4)
-        ttk.Button(quick, text="‹ Prev", command=self.app.previous).pack(side="left", padx=(0, 6))
-        ttk.Button(quick, text="Next ›", style="Accent.TButton", command=self.app.next).pack(side="left", padx=(0, 6))
+        ttk.Button(quick, text="‹ Prev", command=self.app.previous_async).pack(side="left", padx=(0, 6))
+        ttk.Button(quick, text="Next ›", style="Accent.TButton", command=self.app.next_async).pack(side="left", padx=(0, 6))
         self.header_pause_btn = ttk.Button(quick, text="Resume", command=self._toggle_pause)
         self.header_pause_btn.pack(side="left", padx=(0, 6))
         self.header_quote_btn = ttk.Button(quick, text="Quotes: Off", command=self._toggle_quote_quick)
-        self.header_quote_btn.pack(side="left")
+        self.header_quote_btn.pack(side="left", padx=(0, 6))
+        ttk.Button(quick, text="Mini Bar", command=self._dock_to_mini_bar).pack(side="left")
 
         self.notebook = ttk.Notebook(outer)
         self.notebook.pack(fill="both", expand=True)
@@ -260,6 +268,8 @@ class MainWindow:
         self.header_state.set(state_str)
         self.header_pause_btn.configure(text="Resume" if self.app.paused else "Pause")
         self.header_quote_btn.configure(text=f"Quotes: {'On' if self.app.quote_enabled else 'Off'}")
+        if self._mini_pause_btn and self._mini_pause_btn.winfo_exists():
+            self._mini_pause_btn.configure(text="▶" if self.app.paused else "⏸")
 
     def _toggle_pause(self) -> None:
         new_paused = not self.app.paused
@@ -273,8 +283,79 @@ class MainWindow:
         self.app.save_settings()
         self.app.quote_wake_event.set()
         if self.app.current and self.app.current.exists():
-            self.app.apply_current()
+            self.app.apply_current_async()
         self._update_header_badges()
+
+    def _ensure_mini_bar(self) -> tk.Toplevel:
+        if self._mini_win and self._mini_win.winfo_exists():
+            return self._mini_win
+        win = tk.Toplevel(self.root)
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        try:
+            win.attributes("-alpha", 0.94)
+        except Exception:
+            pass
+        win.configure(bg=self.BORDER, padx=1, pady=1)
+        sw = win.winfo_screenwidth()
+        sh = win.winfo_screenheight()
+        win.geometry(f"+{max(20, sw - 330)}+{max(20, sh - 108)}")
+
+        inner = tk.Frame(win, bg=self.PANEL, padx=8, pady=6)
+        inner.pack(fill="both", expand=True)
+
+        drag = tk.Label(inner, text="⠿", bg=self.PANEL, fg=self.MUTED, font=("Segoe UI", 10, "bold"), cursor="fleur", padx=4)
+        drag.pack(side="left")
+
+        png_path = get_asset_path("prismwall.png")
+        if png_path.is_file():
+            try:
+                with Image.open(png_path) as img:
+                    self._mini_icon_photo = ImageTk.PhotoImage(img.resize((20, 20), Image.Resampling.LANCZOS))
+                icon_lbl = tk.Label(inner, image=self._mini_icon_photo, bg=self.PANEL, cursor="fleur")
+                icon_lbl.pack(side="left", padx=(2, 6))
+                self._bind_drag(icon_lbl, win)
+            except Exception:
+                pass
+        self._bind_drag(drag, win)
+
+        ttk.Button(inner, text="‹ Prev", command=self.app.previous_async).pack(side="left", padx=2)
+        ttk.Button(inner, text="Next ›", style="Accent.TButton", command=self.app.next_async).pack(side="left", padx=2)
+        self._mini_pause_btn = ttk.Button(inner, text="▶" if self.app.paused else "⏸", width=3, command=self._toggle_pause)
+        self._mini_pause_btn.pack(side="left", padx=2)
+        ttk.Button(inner, text="❝", width=3, command=self._fetch_quote).pack(side="left", padx=2)
+        ttk.Button(inner, text="↗", width=3, command=self.show).pack(side="left", padx=(4, 0))
+        self._mini_win = win
+        return win
+
+    @staticmethod
+    def _bind_drag(widget: tk.Widget, win: tk.Toplevel) -> None:
+        state = {"x": 0, "y": 0}
+
+        def start(e):
+            state["x"] = e.x_root - win.winfo_x()
+            state["y"] = e.y_root - win.winfo_y()
+
+        def move(e):
+            win.geometry(f"+{e.x_root - state['x']}+{e.y_root - state['y']}")
+
+        widget.bind("<Button-1>", start)
+        widget.bind("<B1-Motion>", move)
+
+    def _dock_to_mini_bar(self) -> None:
+        mini = self._ensure_mini_bar()
+        mini.deiconify()
+        mini.lift()
+        self.root.withdraw()
+        self.status.set("Mini-bar active · Ctrl+Alt+Right/Left also works anywhere")
+
+    def toggle_mini_bar(self) -> None:
+        if self._mini_win and self._mini_win.winfo_exists() and self._mini_win.winfo_viewable():
+            self._mini_win.withdraw()
+        else:
+            mini = self._ensure_mini_bar()
+            mini.deiconify()
+            mini.lift()
 
     def _build_now(self, parent: ttk.Frame) -> None:
         parent.columnconfigure(0, weight=3)
@@ -304,8 +385,8 @@ class MainWindow:
 
         actions = tk.Frame(side, bg=self.PANEL)
         actions.pack(fill="x", pady=(0, 8))
-        ttk.Button(actions, text="‹ Previous", command=self.app.previous).pack(side="left", expand=True, fill="x")
-        ttk.Button(actions, text="Next ›", style="Accent.TButton", command=self.app.next).pack(side="left", expand=True, fill="x", padx=(8, 0))
+        ttk.Button(actions, text="‹ Previous", command=self.app.previous_async).pack(side="left", expand=True, fill="x")
+        ttk.Button(actions, text="Next ›", style="Accent.TButton", command=self.app.next_async).pack(side="left", expand=True, fill="x", padx=(8, 0))
 
         actions2 = tk.Frame(side, bg=self.PANEL)
         actions2.pack(fill="x", pady=(0, 12))
@@ -335,7 +416,7 @@ class MainWindow:
         self.app.save_settings()
         self._update_header_badges()
         if self.app.current and self.app.current.exists():
-            self.app.apply_current()
+            self.app.apply_current_async()
 
     def _reveal_current(self) -> None:
         if self.app.current and self.app.current.exists():
@@ -702,6 +783,9 @@ class MainWindow:
         tk.Label(sys_card, text=str(self.app.paths.root), bg=self.PANEL, fg=self.TEXT, font=("Segoe UI", 9), wraplength=420, justify="left").pack(anchor="w", pady=(2, 10))
         ttk.Button(sys_card, text="Open Data Folder", command=lambda: self._open_dir(self.app.paths.root)).pack(anchor="w", pady=(0, 22))
 
+        tk.Label(sys_card, text="Global Shortcuts (work anytime)", bg=self.PANEL, fg=self.MUTED, font=("Segoe UI", 9)).pack(anchor="w")
+        tk.Label(sys_card, text="Ctrl+Alt+Right (Next) · Ctrl+Alt+Left (Prev)\nCtrl+Alt+Space (Pause/Resume) · Ctrl+Alt+Q (Quote)", bg=self.PANEL, fg=self.TEXT, font=("Consolas", 9), justify="left").pack(anchor="w", pady=(2, 16))
+
         ttk.Button(sys_card, text="Quit PrismWall Completely", style="Danger.TButton", command=self.quit).pack(anchor="w")
 
     @staticmethod
@@ -835,7 +919,7 @@ class MainWindow:
 
     def _apply_quote_now(self) -> None:
         if self._apply_settings():
-            self.app.apply_current()
+            self.app.apply_current_async()
 
     def _refresh_folders(self) -> None:
         self.folders.delete(0, tk.END)
@@ -906,7 +990,7 @@ class MainWindow:
 
             for w in (card, thumb_lbl, title_lbl, meta_lbl):
                 w.bind("<Button-1>", lambda _e, path=p: self._select_library_item(path))
-                w.bind("<Double-Button-1>", lambda _e, path=p: self.app._apply(path))
+                w.bind("<Double-Button-1>", lambda _e, path=p: self.app.apply_async(path))
 
         if to_load:
             self._enqueue_thumbnails(to_load)
@@ -950,7 +1034,7 @@ class MainWindow:
 
     def _apply_selected_library(self) -> None:
         if self._selected_library_path and self._selected_library_path.exists():
-            self.app._apply(self._selected_library_path)
+            self.app.apply_async(self._selected_library_path)
 
     def _favorite_selected_library(self) -> None:
         if self._selected_library_path and self._selected_library_path.exists():
@@ -972,8 +1056,10 @@ class MainWindow:
         for child in self.recent_frame.winfo_children():
             child.destroy()
         self._recent_thumbs.clear()
+        self._recent_labels.clear()
         rows = self.app.catalog.history(6)
         seen: set[str] = set()
+        to_load: list[Path] = []
         col = 0
         for row in rows:
             p = Path(row[0])
@@ -981,17 +1067,17 @@ class MainWindow:
             if key in seen or not p.is_file():
                 continue
             seen.add(key)
-            try:
-                with Image.open(p) as img:
-                    thumb = ImageOps.fit(img.convert("RGB"), (110, 62), Image.Resampling.BILINEAR)
-                photo = ImageTk.PhotoImage(thumb)
-                self._recent_thumbs.append(photo)
-                btn = tk.Label(self.recent_frame, image=photo, bg=self.BG, highlightbackground=self.BORDER, highlightthickness=1, cursor="hand2")
-                btn.grid(row=col // 3, column=col % 3, padx=4, pady=4)
-                btn.bind("<Button-1>", lambda _e, path=p: self.app._apply(path))
-                col += 1
-            except Exception:
-                continue
+            btn = tk.Label(self.recent_frame, text="…", width=14, height=4, bg=self.BG, fg=self.MUTED, highlightbackground=self.BORDER, highlightthickness=1, cursor="hand2")
+            btn.grid(row=col // 3, column=col % 3, padx=4, pady=4)
+            btn.bind("<Button-1>", lambda _e, path=p: self.app.apply_async(path))
+            self._recent_labels[key] = btn
+            if key in self._thumb_cache:
+                btn.configure(image=self._thumb_cache[key], text="", width=110, height=62)
+            else:
+                to_load.append(p)
+            col += 1
+        if to_load:
+            self._enqueue_thumbnails(to_load)
         if col == 0:
             tk.Label(self.recent_frame, text="No wallpaper history yet.", bg=self.PANEL, fg=self.MUTED, font=("Segoe UI", 9)).pack(anchor="w")
 
@@ -1007,7 +1093,7 @@ class MainWindow:
             self._feed_thumbs.append(photo)
             lbl = tk.Label(self.feed_strip, image=photo, bg=self.BG, highlightbackground=self.ACCENT, highlightthickness=1, cursor="hand2")
             lbl.pack(side="left", padx=4)
-            lbl.bind("<Button-1>", lambda _e, p=path: self.app._apply(p))
+            lbl.bind("<Button-1>", lambda _e, p=path: self.app.apply_async(p))
             if len(self._feed_thumbs) > 7:
                 children = self.feed_strip.winfo_children()
                 if children:
@@ -1034,41 +1120,59 @@ class MainWindow:
         p = Path(path)
         if not p.exists():
             return
-        try:
-            with Image.open(p) as orig:
-                orig_w, orig_h = orig.width, orig.height
-                preview = orig.convert("RGB")
-                preview.thumbnail((820, 560), Image.Resampling.LANCZOS)
-                if self.app.quote_enabled and self.app.quote_text.strip():
-                    preview = render_quote_image(
-                        preview,
-                        self.app.quote_text,
-                        self.app.quote_author,
-                        font_size=self.app.quote_font_size,
-                        text_color=self.app.quote_color,
-                        background_opacity=self.app.quote_bg_opacity,
-                        width_percent=self.app.quote_width,
-                        hpos=self.app.quote_hpos,
-                        vpos=self.app.quote_vpos,
-                        style=self.app.quote_style,
-                        scale_width=orig_w,
-                    )
-            self.preview_photo = ImageTk.PhotoImage(preview)
-            self.preview_label.configure(image=self.preview_photo, text="")
-        except Exception:
-            return
         row = self.app.catalog.image(str(p))
         source = row["source"] if row else "local"
         title = (row["title"] if row else "") or p.name
         origin = (row["origin_url"] if row else "") or "Local file"
         is_fav = bool(row["favorite"]) if row else False
-        size_mb = p.stat().st_size / (1024 * 1024)
         self.now_title.configure(text=title)
-        self.now_meta.configure(text=f"{source.upper()}  ·  {orig_w}×{orig_h}  ·  {size_mb:.1f} MB\n{p.name}\n{origin}")
+        self.now_meta.configure(text=f"{source.upper()}  ·  {p.name}\n{origin}")
         self.now_fav_btn.configure(text="★ Favorited" if is_fav else "☆ Favorite")
+        self._select_library_item(p)
         self._refresh_history()
-        self._refresh_library()
         self._refresh_cache_stats()
+
+        self._hero_gen += 1
+        gen = self._hero_gen
+        q_enabled = self.app.quote_enabled and bool(self.app.quote_text.strip())
+        q_params = (
+            self.app.quote_text,
+            self.app.quote_author,
+            self.app.quote_font_size,
+            self.app.quote_color,
+            self.app.quote_bg_opacity,
+            self.app.quote_width,
+            self.app.quote_hpos,
+            self.app.quote_vpos,
+            self.app.quote_style,
+        )
+
+        def load_hero():
+            try:
+                size_mb = p.stat().st_size / (1024 * 1024)
+                with Image.open(p) as orig:
+                    orig_w, orig_h = orig.width, orig.height
+                    preview = orig.convert("RGB")
+                    preview.thumbnail((820, 560), Image.Resampling.BILINEAR)
+                    if q_enabled:
+                        preview = render_quote_image(
+                            preview,
+                            q_params[0],
+                            q_params[1],
+                            font_size=q_params[2],
+                            text_color=q_params[3],
+                            background_opacity=q_params[4],
+                            width_percent=q_params[5],
+                            hpos=q_params[6],
+                            vpos=q_params[7],
+                            style=q_params[8],
+                            scale_width=orig_w,
+                        )
+                self._hero_queue.put((gen, p, preview, orig_w, orig_h, size_mb))
+            except Exception:
+                pass
+
+        threading.Thread(target=load_hero, name="hero-preview", daemon=True).start()
 
     def _log_source(self, text: str) -> None:
         stamp = time.strftime("%H:%M:%S")
@@ -1142,9 +1246,9 @@ class MainWindow:
                         w["progress"].configure(value=0)
                         w["status"].configure(text="Failed", fg=self.ERR)
                     self._log_source(f"Error ({info.get('label', 'source')}): {info.get('error', '')}")
-                elif kind in ("favorite_changed", "library_changed"):
+                elif kind in ("favorite_changed", "library_changed", "scan_complete"):
                     self._refresh_library()
-                    if self.app.current:
+                    if kind != "scan_complete" and self.app.current:
                         self._update_now(str(self.app.current))
                 elif kind == "error":
                     self.status.set(str(value))
@@ -1159,10 +1263,24 @@ class MainWindow:
         except queue.Empty:
             pass
 
-        # Drain ready library thumbnails onto cards
+        # Drain hero preview updates
+        try:
+            while True:
+                gen, p, preview, orig_w, orig_h, size_mb = self._hero_queue.get_nowait()
+                if gen == self._hero_gen:
+                    self.preview_photo = ImageTk.PhotoImage(preview)
+                    self.preview_label.configure(image=self.preview_photo, text="")
+                    row = self.app.catalog.image(str(p))
+                    source = row["source"] if row else "local"
+                    origin = (row["origin_url"] if row else "") or "Local file"
+                    self.now_meta.configure(text=f"{source.upper()}  ·  {orig_w}×{orig_h}  ·  {size_mb:.1f} MB\n{p.name}\n{origin}")
+        except queue.Empty:
+            pass
+
+        # Drain ready library & recent thumbnails onto cards
         try:
             loaded = 0
-            while loaded < 12:
+            while loaded < 24:
                 key, pil_thumb = self._thumb_queue.get_nowait()
                 photo = ImageTk.PhotoImage(pil_thumb)
                 self._thumb_cache[key] = photo
@@ -1171,19 +1289,22 @@ class MainWindow:
                 lbl = self._library_thumb_labels.get(key)
                 if lbl and lbl.winfo_exists():
                     lbl.configure(image=photo, text="", height=0)
+                rlbl = self._recent_labels.get(key)
+                if rlbl and rlbl.winfo_exists():
+                    rlbl.configure(image=photo, text="", width=110, height=62)
                 loaded += 1
         except queue.Empty:
             pass
 
-        self.root.after(120, self._drain_events)
+        self.root.after(60, self._drain_events)
 
     def _handle_command(self, command: str | None) -> None:
         if command == "show":
             self.show()
         elif command == "next":
-            self.app.next()
+            self.app.next_async()
         elif command == "previous":
-            self.app.previous()
+            self.app.previous_async()
         elif command == "pause":
             self.app.set_paused(True)
             self.paused.set(True)
@@ -1197,9 +1318,11 @@ class MainWindow:
 
     def hide(self) -> None:
         self.root.withdraw()
-        self.status.set("Minimized to system tray")
+        self.status.set("Minimized to system tray · Ctrl+Alt+Right/Left works anywhere")
 
     def show(self) -> None:
+        if self._mini_win and self._mini_win.winfo_exists():
+            self._mini_win.withdraw()
         self.root.deiconify()
         self.root.lift()
         self.root.focus_force()
@@ -1207,6 +1330,8 @@ class MainWindow:
     def quit(self) -> None:
         self.tray.stop()
         self.ipc.close()
+        if self._mini_win and self._mini_win.winfo_exists():
+            self._mini_win.destroy()
         self.root.destroy()
 
     def run(self) -> None:

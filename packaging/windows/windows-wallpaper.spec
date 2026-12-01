@@ -7,7 +7,10 @@ analysis = Analysis(
     ['../../src/windows_wallpaper_launcher.py'],
     pathex=['../../src'],
     binaries=[],
-    datas=[('../../src/windows_wallpaper/assets', 'windows_wallpaper/assets')],
+    datas=[
+        ('../../src/windows_wallpaper/assets', 'windows_wallpaper/assets'),
+        ('../../assets/prismwall.ico', '.'),
+    ],
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
@@ -21,7 +24,7 @@ exe = EXE(
     analysis.scripts,
     [],
     exclude_binaries=True,
-    name='WindowsWallpaper',
+    name='PrismWall',
     icon='../../assets/prismwall.ico',
     debug=False,
     bootloader_ignore_signals=False,
@@ -35,5 +38,5 @@ coll = COLLECT(
     analysis.datas,
     strip=False,
     upx=False,
-    name='WindowsWallpaper',
+    name='PrismWall',
 )

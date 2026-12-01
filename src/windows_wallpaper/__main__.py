@@ -13,6 +13,26 @@ from .ipc import IPC
 from .paths import get_paths
 
 
+def _enable_dpi_awareness() -> None:
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        # Per-Monitor V2 DPI Awareness (-4) -> Per-Monitor V1 (2) -> System DPI (1)
+        user32 = ctypes.windll.user32
+        if hasattr(user32, "SetProcessDpiAwarenessContext"):
+            if user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
+                return
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+            return
+        except Exception:
+            pass
+        user32.SetProcessDPIAware()
+    except Exception:
+        pass
+
+
 def _acquire_single_instance():
     if os.name != "nt":
         return None
@@ -66,6 +86,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.pause: app.set_paused(True)
             if args.resume: app.set_paused(False)
             return 0
+        _enable_dpi_awareness()
         from .ui import MainWindow
         MainWindow(app).run()
         return 0
