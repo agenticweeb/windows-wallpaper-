@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PrismWall — Lightweight Windows Wallpaper &amp; Quote Studio</title>
+  <meta name="description" content="A fast, offline-first Windows desktop wallpaper manager &amp; live quote studio with Bing 4K, Wallhaven, NASA APOD, Wikimedia Featured, native system tray, and bounded render caching." />
+  <link rel="icon" href="/favicon.ico" />
+  <link rel="apple-touch-icon" href="/prismwall.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="bg-glow bg-glow-1" aria-hidden="true"></div>
+  <div class="bg-glow bg-glow-2" aria-hidden="true"></div>
+
+  <header class="nav-wrap">
+    <nav class="nav container">
+      <a class="brand" href="#">
+        <img src="/prismwall.png" alt="PrismWall" width="32" height="32" />
+        <span>PrismWall</span>
+        <span class="pill">v1.0.0</span>
+      </a>
+      <div class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#studio">Interactive Studio</a>
+        <a href="#sources">Sources</a>
+        <a href="#download">Download</a>
+        <a class="gh-link" href="https://github.com/agenticweeb/windows-wallpaper-" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero container">
+      <div class="hero-badge">
+        <span class="dot"></span>
+        <span>Native Windows 10/11 · No Electron Bloat · Open Source</span>
+      </div>
+      <h1>Your desktop, <span class="grad">sharp and alive</span>—without eating gigabytes of cache.</h1>
+      <p class="hero-sub">
+        PrismWall is a lightweight Windows wallpaper &amp; quote studio built for speed. Curate local folders,
+        pull 4K photography from Bing, Wallhaven, NASA &amp; Wikimedia, layer live typography overlays, and
+        keep your disk lean with strict bounded render caching.
+      </p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="https://github.com/agenticweeb/windows-wallpaper-/releases/download/v1.0.0/windows-wallpaper-1.0.0-win-x64-setup.exe">
+          Download Windows Installer (.exe)
+        </a>
+        <a class="btn btn-secondary" href="https://github.com/agenticweeb/windows-wallpaper-/releases/download/v1.0.0/windows-wallpaper-1.0.0-win-x64-portable.zip">
+          Portable ZIP (x64)
+        </a>
+      </div>
+      <div class="hero-meta">
+        <span>Windows 10 / 11 (x64)</span>
+        <span>·</span>
+        <span>Per-user install (no admin required)</span>
+        <span>·</span>
+        <span>Render cache capped at ≤ 32 MB</span>
+      </div>
+    </section>
+
+    <section id="studio" class="showcase container">
+      <div class="section-head">
+        <span class="eyebrow">INTERACTIVE STUDIO PREVIEW</span>
+        <h2>Designed for clarity. Zero guesswork.</h2>
+        <p>Click through the tabs below to explore PrismWall’s workflow and test live quote overlay presets.</p>
+      </div>
+
+      <div class="app-frame">
+        <div class="app-titlebar">
+          <div class="app-brand">
+            <img src="/prismwall.png" alt="" width="24" height="24" />
+            <strong>PrismWall</strong>
+            <span class="tag">v1.0.0</span>
+            <span class="state-pill"><span class="dot-sm"></span> Rotating every 5m · Fill fit</span>
+          </div>
+          <div class="app-quick">
+            <button type="button" class="mini-btn" id="sim-prev">‹ Prev</button>
+            <button type="button" class="mini-btn accent" id="sim-next">Next ›</button>
+            <button type="button" class="mini-btn" id="sim-quote-btn">New Quote</button>
+          </div>
+        </div>
+
+        <div class="app-tabs" role="tablist">
+          <button type="button" class="tab active" data-tab="now">NOW PLAYING</button>
+          <button type="button" class="tab" data-tab="library">LIBRARY</button>
+          <button type="button" class="tab" data-tab="sources">ONLINE SOURCES</button>
+          <button type="button" class="tab" data-tab="quotes">QUOTE STUDIO</button>
+          <button type="button" class="tab" data-tab="settings">SETTINGS</button>
+        </div>
+
+        <div class="app-body">
+          <!-- NOW PLAYING -->
+          <div class="tab-pane active" data-pane="now">
+            <div class="now-grid">
+              <div class="wallpaper-stage" id="stage-bg">
+                <div class="quote-overlay style-glass" id="stage-quote">
+                  <p id="stage-quote-text">“Perfection is achieved not when there is nothing left to add, but when there is nothing left to take away.”</p>
+                  <span id="stage-quote-author">— Antoine de Saint-Exupery</span>
+                </div>
+              </div>
+              <div class="side-card">
+                <div class="side-label">CURRENT WALLPAPER</div>
+                <h3 id="stage-title">Alpine Prism Horizon</h3>
+                <p class="side-meta" id="stage-meta">WALLHAVEN · 3840×2160 · 4.1 MB</p>
+                <div class="style-switcher">
+                  <span class="side-label">TRY QUOTE STYLE</span>
+                  <div class="chip-row">
+                    <button type="button" class="chip active" data-style="glass">Glass</button>
+                    <button type="button" class="chip" data-style="neon">Neon</button>
+                    <button type="button" class="chip" data-style="sunset">Sunset</button>
+                    <button type="button" class="chip" data-style="ocean">Ocean</button>
+                    <button type="button" class="chip" data-style="terminal">Terminal</button>
+                  </div>
+                </div>
+                <div class="fit-box">
+                  <span>Windows Fit Mode</span>
+                  <code>Fill · Stretch · Fit · Center · Span</code>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- LIBRARY -->
+          <div class="tab-pane" data-pane="library">
+            <div class="thumb-grid">
+              <div class="thumb-card selected">
+                <div class="thumb-art art-1"></div>
+                <div class="thumb-info"><strong>★ Alpine Prism</strong><span>WALLHAVEN · 3840×2160</span></div>
+              </div>
+              <div class="thumb-card">
+                <div class="thumb-art art-2"></div>
+                <div class="thumb-info"><strong>Emperor Antarctica</strong><span>BING · 3840×2160</span></div>
+              </div>
+              <div class="thumb-card">
+                <div class="thumb-art art-3"></div>
+                <div class="thumb-info"><strong>Carina Nebula</strong><span>NASA · 4096×2304</span></div>
+              </div>
+              <div class="thumb-card">
+                <div class="thumb-art art-4"></div>
+                <div class="thumb-info"><strong>Kyoto Dusk</strong><span>LOCAL · 2560×1440</span></div>
+              </div>
+              <div class="thumb-card">
+                <div class="thumb-art art-5"></div>
+                <div class="thumb-info"><strong>Dolomites Peak</strong><span>WIKIMEDIA · 3840×2160</span></div>
+              </div>
+              <div class="thumb-card">
+                <div class="thumb-art art-6"></div>
+                <div class="thumb-info"><strong>Obsidian Wave</strong><span>LOCAL · 3440×1440</span></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ONLINE SOURCES -->
+          <div class="tab-pane" data-pane="sources">
+            <div class="source-grid">
+              <div class="source-card">
+                <div class="sc-top"><strong>BING DAILY</strong><span class="sc-badge ok">Done · +8 added</span></div>
+                <p>Microsoft Photo of the Day in 4K UHD.</p>
+                <div class="bar"><div class="bar-fill" style="width:100%"></div></div>
+              </div>
+              <div class="source-card">
+                <div class="sc-top"><strong>WALLHAVEN</strong><span class="sc-badge live">5 / 24 · +4</span></div>
+                <p>Search 1080p–4K curated landscapes &amp; art.</p>
+                <div class="bar"><div class="bar-fill" style="width:24%"></div></div>
+              </div>
+              <div class="source-card">
+                <div class="sc-top"><strong>NASA ASTRONOMY</strong><span class="sc-badge">Ready</span></div>
+                <p>Deep-space &amp; cosmos photography from APOD.</p>
+                <div class="bar"><div class="bar-fill" style="width:0%"></div></div>
+              </div>
+              <div class="source-card">
+                <div class="sc-top"><strong>WIKIMEDIA FEATURED</strong><span class="sc-badge">Ready</span></div>
+                <p>Wikimedia Commons featured photography.</p>
+                <div class="bar"><div class="bar-fill" style="width:0%"></div></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- QUOTE STUDIO -->
+          <div class="tab-pane" data-pane="quotes">
+            <div class="quote-pane-info">
+              <div class="qp-card">
+                <div class="side-label">WORKING MULTI-PROVIDER ROTATION</div>
+                <ul class="check-list">
+                  <li>✓ DummyJSON Quotes (Live API)</li>
+                  <li>✓ ZenQuotes (Live API)</li>
+                  <li>✓ Stoic Philosophy (Live API)</li>
+                  <li>✓ Advice Slip (Live API)</li>
+                  <li>✓ Curated Classics &amp; Funny (Offline)</li>
+                  <li>✓ Built-in Custom Quotes Editor (<code>quotes.txt</code>)</li>
+                </ul>
+              </div>
+              <div class="qp-card">
+                <div class="side-label">ZERO-LAG IN-MEMORY PREVIEW</div>
+                <p>Sliders for Font Size, Panel Opacity, Width %, Horizontal %, and Vertical % render a debounced thumbnail directly in RAM—zero disk writes until you click <strong>Apply to Desktop</strong>.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- SETTINGS -->
+          <div class="tab-pane" data-pane="settings">
+            <div class="quote-pane-info">
+              <div class="qp-card">
+                <div class="side-label">BOUNDED RENDER CACHE</div>
+                <p class="big-stat">2 files · 8.4 MB</p>
+                <p>Auto-pruned on startup and every wallpaper change (hard cap: 3 files / 32 MB). Never balloons to gigabytes.</p>
+              </div>
+              <div class="qp-card">
+                <div class="side-label">WINDOWS NATIVE INTEGRATION</div>
+                <p>Native Win32 System Tray icon, Start with Windows toggle, Windows Fit Modes (Fill / Fit / Stretch / Center / Span / Tile), and single-instance IPC.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="features container">
+      <div class="section-head">
+        <span class="eyebrow">BUILT LIKE A FLAGSHIP TOOL</span>
+        <h2>Every pain point engineered out.</h2>
+      </div>
+      <div class="bento">
+        <article class="bento-card">
+          <h3>Bounded Render Cache</h3>
+          <p>Quote overlays are cached atomically and automatically pruned to at most 3 files / 32 MB—no silent multi-gigabyte disk bloat.</p>
+        </article>
+        <article class="bento-card">
+          <h3>Zero-Spam Source Fetching</h3>
+          <p>Each online source disables duplicate fetches while active, streams live <code>x / total</code> progress, previews thumbnails as they arrive, and lets you cancel anytime.</p>
+        </article>
+        <article class="bento-card">
+          <h3>Reliable Quote Sources</h3>
+          <p>Dead APIs replaced with DummyJSON, ZenQuotes, Stoic Quotes, Advice Slip, curated offline classics, and an in-app Custom Quotes editor with clear source badges.</p>
+        </article>
+        <article class="bento-card">
+          <h3>Visual Thumbnail Library</h3>
+          <p>Browse your local and downloaded wallpapers in a 3-column thumbnail grid with search-as-you-type, source filters, favorites, and instant apply.</p>
+        </article>
+        <article class="bento-card">
+          <h3>Native Windows System Tray</h3>
+          <p>Minimize to the system tray using pure Win32 APIs—switch wallpapers, pause rotation, or fetch a new quote right from the tray menu.</p>
+        </article>
+        <article class="bento-card">
+          <h3>Offline-First SQLite Catalog</h3>
+          <p>Every downloaded image is verified for resolution and format, deduplicated by URL hash, and stored locally so rotation never depends on Wi-Fi.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="sources" class="sources-sec container">
+      <div class="section-head">
+        <span class="eyebrow">CURATED WALLPAPER &amp; QUOTE FEEDS</span>
+        <h2>Fresh visuals &amp; typography on your terms.</h2>
+      </div>
+      <div class="source-pills">
+        <span>Bing Daily 4K</span>
+        <span>Wallhaven Search</span>
+        <span>NASA APOD</span>
+        <span>Wikimedia Featured</span>
+        <span>Local Folders</span>
+        <span>DummyJSON Quotes</span>
+        <span>ZenQuotes</span>
+        <span>Stoic Philosophy</span>
+        <span>Custom Quotes File</span>
+      </div>
+    </section>
+
+    <section id="download" class="download-sec container">
+      <div class="download-box">
+        <div>
+          <span class="eyebrow">PRISMWALL v1.0.0 · WINDOWS X64</span>
+          <h2>Ready in 10 seconds.</h2>
+          <p>Per-user Windows installer or standalone portable ZIP—verified with SHA-256 checksums on every GitHub release.</p>
+        </div>
+        <div class="dl-buttons">
+          <a class="btn btn-primary" href="https://github.com/agenticweeb/windows-wallpaper-/releases/download/v1.0.0/windows-wallpaper-1.0.0-win-x64-setup.exe">Download Installer (.exe)</a>
+          <a class="btn btn-secondary" href="https://github.com/agenticweeb/windows-wallpaper-/releases/download/v1.0.0/windows-wallpaper-1.0.0-win-x64-portable.zip">Portable ZIP</a>
+          <a class="btn btn-ghost" href="https://github.com/agenticweeb/windows-wallpaper-/releases/tag/v1.0.0" target="_blank" rel="noopener">Release Notes &amp; SHA-256</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer container">
+    <div class="footer-left">
+      <img src="/prismwall.png" alt="PrismWall" width="20" height="20" />
+      <span>PrismWall · Open-source Windows Wallpaper &amp; Quote Studio</span>
+    </div>
+    <div class="footer-right">
+      <a href="https://github.com/agenticweeb/windows-wallpaper-" target="_blank" rel="noopener">Source on GitHub</a>
+      <a href="https://github.com/agenticweeb/windows-wallpaper-/releases" target="_blank" rel="noopener">All Releases</a>
+    </div>
+  </footer>
+
+  <script>
+    const tabs = document.querySelectorAll('.tab');
+    const panes = document.querySelectorAll('.tab-pane');
+    tabs.forEach(tab => {
+      tab.addEventListener('click', () => {
+        tabs.forEach(t => t.classList.remove('active'));
+        panes.forEach(p => p.classList.remove('active'));
+        tab.classList.add('active');
+        document.querySelector(`.tab-pane[data-pane="${tab.dataset.tab}"]`).classList.add('active');
+      });
+    });
+
+    const stageQuote = document.getElementById('stage-quote');
+    const chips = document.querySelectorAll('.chip');
+    chips.forEach(chip => {
+      chip.addEventListener('click', () => {
+        chips.forEach(c => c.classList.remove('active'));
+        chip.classList.add('active');
+        stageQuote.className = `quote-overlay style-${chip.dataset.style}`;
+      });
+    });
+
+    const scenes = [
+      { title: 'Alpine Prism Horizon', meta: 'WALLHAVEN · 3840×2160 · 4.1 MB', bg: 'linear-gradient(135deg, #0f172a 0%, #1e293b 45%, #0c4a6e 100%)' },
+      { title: 'Emperor Penguins, Antarctica', meta: 'BING · 3840×2160 · 3.8 MB', bg: 'linear-gradient(135deg, #090d16 0%, #1e1b4b 50%, #312e81 100%)' },
+      { title: 'Carina Nebula Cliffs', meta: 'NASA · 4096×2304 · 5.2 MB', bg: 'linear-gradient(135deg, #1a0b2e 0%, #4c1d95 50%, #0f172a 100%)' }
+    ];
+    const quotes = [
+      ['“Perfection is achieved not when there is nothing left to add, but when there is nothing left to take away.”', '— Antoine de Saint-Exupery'],
+      ['“Focus is a matter of deciding what things you are not going to do.”', '— John Carmack'],
+      ['“Discipline equals freedom.”', '— Jocko Willink']
+    ];
+    let sceneIdx = 0;
+    let quoteIdx = 0;
+    const stageBg = document.getElementById('stage-bg');
+    const stageTitle = document.getElementById('stage-title');
+    const stageMeta = document.getElementById('stage-meta');
+    const qt = document.getElementById('stage-quote-text');
+    const qa = document.getElementById('stage-quote-author');
+
+    function renderScene() {
+      const s = scenes[sceneIdx];
+      stageBg.style.background = s.bg;
+      stageTitle.textContent = s.title;
+      stageMeta.textContent = s.meta;
+    }
+    document.getElementById('sim-next').addEventListener('click', () => { sceneIdx = (sceneIdx + 1) % scenes.length; renderScene(); });
+    document.getElementById('sim-prev').addEventListener('click', () => { sceneIdx = (sceneIdx - 1 + scenes.length) % scenes.length; renderScene(); });
+    document.getElementById('sim-quote-btn').addEventListener('click', () => {
+      quoteIdx = (quoteIdx + 1) % quotes.length;
+      qt.textContent = quotes[quoteIdx][0];
+      qa.textContent = quotes[quoteIdx][1];
+    });
+  </script>
+</body>
+</html>

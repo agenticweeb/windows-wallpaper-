@@ -9,3 +9,5 @@ dist/
 .coverage
 portable.flag
 data/
+
+.vercel/
